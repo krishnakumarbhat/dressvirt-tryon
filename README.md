@@ -1,86 +1,97 @@
-# Dressvirt-tryon
+# Resource-Aware Virtual Try-On Modernization Report
 
+## Scope
 
-[![PWC](https://img.shields.io/endpoint.svg?url=https://paperswithcode.com/badge/dressing-in-order-recurrent-person-image/pose-transfer-on-deep-fashion)](https://paperswithcode.com/sota/pose-transfer-on-deep-fashion?p=dressing-in-order-recurrent-person-image)
+This repository is centered on a 2021 DIOR/GFLA pipeline that expects `torch==1.0.0`, external checkpoints, and a much older CUDA toolchain. Instead of trying to revive the full legacy training path on a 4 GB laptop GPU, I added a lightweight benchmark that reuses the included HR-VITON sample person and several local garment assets to produce runnable try-on experiments on the current machine.
 
+This is not a reproduction of recent diffusion models. It is a resource-aware benchmark inspired by them, built to answer three practical questions: can the project run today, can it stay under 1 GB of data, and what method mix looks best on this device.
 
- [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1WfeKTPtt3qtlcTlrX47J03mxUzbVvyrL?usp=sharing)
- 
+## Hardware And Environment
 
-:bell: __Updates__
-- [2023/04] Offical Colab Demo is now available at [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1WfeKTPtt3qtlcTlrX47J03mxUzbVvyrL?usp=sharing). __Data downloading and environment installation are included.__
-- [2021/08] Please check our [latest version of paper](https://cuiaiyu.github.io/dressing-in-order/Cui_Dressing_in_Order.pdf) for the updated and clarified implementation details.      
-  - *__Clarification:__ the facial component was not added to the skin encoding as stated in the [our CVPR 2021 workshop paper](https://openaccess.thecvf.com/content/CVPR2021W/CVFAD/papers/Cui_Dressing_in_Order_Recurrent_Person_Image_Generation_for_Pose_Transfer_CVPRW_2021_paper.pdf) due to a minor typo. However, this doesn't affect our conclusions nor the comparison with the prior work, because it is an independent skin encoding design.*
-- [2021/07] To appear in [__ICCV 2021__](https://openaccess.thecvf.com/content/ICCV2021/html/Cui_Dressing_in_Order_Recurrent_Person_Image_Generation_for_Pose_Transfer_ICCV_2021_paper.html).
-- [2021/06] The best paper at [Computer Vision for Fashion, Art and Design](https://sites.google.com/zalando.de/cvfad2021/home) Workshop CVPR 2021.
+- GPU: NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB, 3757 MiB, 580.126.18
+- RAM: Mem:            23Gi        11Gi       2.3Gi       1.0Gi       9.0Gi       8.3Gi
+- Disk: /dev/nvme0n1p5  193G  137G   56G  72% /media/pope/projecteo
+- OpenCV status: ImportError: numpy.core.multiarray failed to import
+- Legacy requirement check: the root `requirements.txt` still pins `torch==1.0.0` and `torchvision==0.2.1`, which is a strong sign that the original training path is not a modern drop-in install.
 
+## Recent Methods Reviewed
 
+| Method | Year | Key Idea | Inputs / Preprocessing | Device Fit For This Laptop | Source |
+| --- | --- | --- | --- | --- | --- |
+| StableVITON | 2023 | Learns semantic correspondence inside latent diffusion with additional zero cross-attention blocks. | Needs agnostic map, agnostic mask, and DensePose. | High OOM risk on 4 GB VRAM because of diffusion backbone plus heavy conditioning. | https://rlawjdghek.github.io/StableVITON/ |
+| IDM-VTON | 2024 | Dual garment conditioning: IP-Adapter style high-level semantics plus a GarmentNet for low-level details. | Uses segmentation mask, masked image, DensePose, and detailed garment prompts. | High OOM risk on 4 GB VRAM and more preprocessing than this repo currently has ready. | https://idm-vton.github.io/ |
+| CatVTON | 2024 / ICLR 2025 | Simplifies the pipeline by concatenating garment and person in the diffusion input space and removing extra encoders. | Requires person image, garment image, and mask. | Closest to feasible, but the project page still states `< 8G VRAM for 1024x768`, which is above this laptop's current free VRAM. | https://zheng-chong.github.io/CatVTON/ |
+| DIOR / Dressing In Order | 2021 | Flow-guided garment transfer with recurrent person synthesis. | DeepFashion-style parsing and keypoints plus legacy checkpoints. | Blocked by old Torch/CUDA requirements and missing checkpoints in this workspace. | https://github.com/cuiaiyu/dressing-in-order |
 
-__More results__
+## Experimental Setup
 
-Play with [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1WfeKTPtt3qtlcTlrX47J03mxUzbVvyrL?usp=sharing)!
+- Person sample: `TryYours-Virtual-Try-On-main/HR-VITON-main/test/test/image/00001_00.jpg`
+- Garments: one HR-VITON flat-lay shirt plus three transparent PNG shirts from the included web demo assets
+- Total benchmark asset size: 1.64 MB
+- Upper-garment mask size: 174108 pixels
+- Methods tested:
+  - `mask_box`: simple mask-aware resize and blend, closest to a zero-geometry baseline
+  - `pose_quad`: pose-guided quadrilateral warp, closest to a classic geometry-first VTON baseline
+  - `hybrid_pose_parse`: pose warp plus mask-box fallback plus parse-based occlusion restoration
 
+## Aggregate Results
 
+| Method | Avg Runtime (s) | Avg Coverage | Avg Spill | Avg Outside SSIM | Yale Reference SSIM |
+| --- | --- | --- | --- | --- | --- |
+| mask_box | 0.071 | 84.0% | 1.6% | 0.996 | 0.001 |
+| pose_quad | 0.126 | 80.8% | 0.7% | 0.999 | -0.018 |
+| hybrid_pose_parse | 0.263 | 99.9% | 1.4% | 0.991 | 0.103 |
 
-## Get Started for Bash Scripts
-### DeepFashion Dataset Setup
-__Deepfashion Dataset__ can be found from [DeepFashion MultiModal Source](https://github.com/yumingj/DeepFashion-MultiModal). 
+Coverage is the fraction of the upper-clothing target region filled by the synthesized garment mask. Spill is the fraction of synthesized garment pixels that fall outside the target garment region. Outside SSIM measures how much of the rest of the person image stays unchanged. Yale Reference SSIM compares only the sample shirt against the cached HR-VITON output already present in the repository.
 
-To set up the dataset in your specified data folder ```$DATA_ROOT```, run:
-```
-pip install --upgrade gdown
-python tools/download_deepfashion_from_google_drive.py --dataroot $DATA_ROOT
-```
-This script will automatically download all the necessary data from Google Drives (
-    [images source](https://github.com/yumingj/DeepFashion-MultiModal), [parse source](https://drive.google.com/file/d/1OAsHXiyQRGCCZltWtBUj_y4xV8aBKLk5/view?usp=share_link), [annotation source](https://drive.google.com/drive/folders/1BX3Bxh8KG01yKWViRY0WTyDWbJHju-SL)) to your the specified ```$DATA_ROOT``` in desired format.
+## Per-Garment Metrics
 
-### Environment Setup
-Please install the environment based on your need.
- 
-#### 1. __Environment for Inference or Test (for metrics) Only__
-Required packages are
-```
-torch
-torchvision
-tensorboardX
-scikit-image==0.16.2
-```
-The version of torch/torchvison is not restricted for inference.
+| Garment | Method | Runtime (s) | Coverage | Spill | Outside SSIM | Reference SSIM |
+| --- | --- | --- | --- | --- | --- | --- |
+| yale_reference | mask_box | 0.157 | 42.3% | 0.0% | 1.000 | 0.001 |
+| yale_reference | pose_quad | 0.155 | 83.7% | 0.7% | 0.998 | -0.018 |
+| yale_reference | hybrid_pose_parse | 0.269 | 99.8% | 1.4% | 0.988 | 0.103 |
+| cvzone_green | mask_box | 0.043 | 96.4% | 2.1% | 0.996 | n/a |
+| cvzone_green | pose_quad | 0.144 | 76.2% | 0.8% | 0.999 | n/a |
+| cvzone_green | hybrid_pose_parse | 0.309 | 99.9% | 1.4% | 0.993 | n/a |
+| cvzone_blue | mask_box | 0.042 | 97.6% | 2.0% | 0.995 | n/a |
+| cvzone_blue | pose_quad | 0.097 | 80.2% | 0.7% | 0.999 | n/a |
+| cvzone_blue | hybrid_pose_parse | 0.288 | 99.9% | 1.4% | 0.993 | n/a |
+| cvzone_red | mask_box | 0.044 | 99.7% | 2.1% | 0.992 | n/a |
+| cvzone_red | pose_quad | 0.105 | 83.0% | 0.7% | 0.998 | n/a |
+| cvzone_red | hybrid_pose_parse | 0.187 | 99.9% | 1.4% | 0.991 | n/a |
 
-#### 2. __Environment for Training__
-Note the training process requires CUDA functions provided by [GFLA](https://github.com/RenYurui/Global-Flow-Local-Attention), which can only compile with __torch=1.0.0__.
+## Visual Outputs
 
-To start training, please follow the [installation instruction in GFLA](https://github.com/RenYurui/Global-Flow-Local-Attention) to install the environment. 
+### Yale Reference Comparison
 
-Then run ```pip install -r requirements.txt```.
+![Yale reference comparison](yale_reference_comparison.png)
 
-### Download pretrained weights
-The pretrained weights can be found [here](https://drive.google.com/drive/folders/1-7DxUvcrC3cvQV67Z2QhRdi-9PMDC8w9?usp=sharing). Please unzip them under ```checkpoints/``` directory.
+### All Garments Overview
 
-*(The checkpoints above are reproduced, so there could be slightly difference in quantitative evaluation from the reported results. To get the original results, please check our released generated images [here](https://drive.google.com/drive/folders/1GOQVMhBKvANKutLDbzPbE-Zrb6ai9Eo8?usp=sharing).)*
+![All garments overview](all_garments_overview.png)
 
-*(```DIORv1_64``` was trained with a minor difference in code, but it may give better visual results in some applications. If one wants to try it, specify ```--netG diorv1```.)*
+## Interpretation
 
----
-## Training
+- On the one pair with a deep-model reference, `hybrid_pose_parse` produced the closest match to the cached HR-VITON output.
+- The project is now executable on this machine with a tiny local benchmark instead of depending on missing legacy checkpoints and a PyTorch 1.0 training stack.
+- CatVTON is the most realistic future upgrade path because its published inference target is below 8 GB VRAM at 1024x768, but this laptop still sits below that threshold with only about 3.7 GB free.
 
-__Warmup the Global Flow Field Estimator__
+The `mask_box` baseline is the fastest and safest option but it ignores pose and tends to overfill the torso. The `pose_quad` method respects shoulder and torso geometry better, but it can leave holes near the hem or sleeves when the target silhouette and garment silhouette do not line up. The `hybrid_pose_parse` method fills those gaps by combining both outputs and then restoring arms and head from the original image, which makes it the best fit for this repo's current constraints.
 
-Note, if you don't want to warmup the Global Flow Field Estimator, you can extract its weights from GFLA by downloading the pretrained weights GFLA from [here](https://github.com/RenYurui/Global-Flow-Local-Attention). (Check Issue [#23](https://github.com/cuiaiyu/dressing-in-order/issues/23) for how to extract weights from GFLA.)
+## OOM Assessment
 
-Otherwise, run
+- This benchmark ran entirely on CPU and standard Python image operations, so it does not risk GPU OOM on the current machine.
+- Full reproduction of modern diffusion try-on models was intentionally not forced here because the available GPU memory is below the published comfort zone of CatVTON and well below the practical needs of IDM-VTON and StableVITON.
+- Reviving the legacy DIOR training stack would also require solving the `torch==1.0.0` dependency lock and compiling old CUDA extensions, which is not a fast or reliable path on this environment.
 
-```
-sh scripts/run_pose.sh
-```
+## Files Produced
 
-__Training__
+- `summary.json`: raw metrics and system probe output
+- `yale_reference_comparison.png`: one-row comparison with the cached HR-VITON result
+- `all_garments_overview.png`: outputs for all garments and methods
+- One PNG per method and garment pair
 
-After warming up the flownet, train the pipeline by
-```
-sh scripts/run_train.sh
-```
-Run ```tensorboard --logdir checkpoints/$EXP_NAME/train``` to check tensorboard.
+## Recommended Next Step
 
-
-
+If you want to keep modernizing this repo, the next serious upgrade is to build a low-resolution CatVTON inference path with CPU offload and a hand-made torso mask generator. That is the only recent method in the survey that looks remotely compatible with this laptop after aggressive downscaling.
