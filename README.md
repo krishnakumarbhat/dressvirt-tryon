@@ -95,3 +95,15 @@ The `mask_box` baseline is the fastest and safest option but it ignores pose and
 ## Recommended Next Step
 
 If you want to keep modernizing this repo, the next serious upgrade is to build a low-resolution CatVTON inference path with CPU offload and a hand-made torso mask generator. That is the only recent method in the survey that looks remotely compatible with this laptop after aggressive downscaling.
+
+## Web App
+
+Two copies of a small Flask app (`TryYours-Virtual-Try-On/webpage-*/webpage/virtualtryon`) put a shirt picture on a photo: a pose model finds the shoulders, the shirt is scaled to them and blended in. It is a simple 2D overlay, not a neural try-on.
+
+```bash
+cd TryYours-Virtual-Try-On/webpage-202311001/webpage/virtualtryon
+pip install -r requirements.txt
+python main.py        # http://localhost:5000, sign up, then upload a person and a shirt (png with transparent background)
+```
+
+The photos stay in memory and are not saved. Set `SECRET_KEY` in the environment, otherwise every restart logs everybody out. Tests: `python -m pytest tests/web`.
